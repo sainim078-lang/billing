@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Admin · Clients</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css">
+<script src="config.js"></script>
+<style>
+.adm{max-width:1180px;margin:0 auto;padding:22px 20px 60px}
+.atop{display:flex;align-items:center;gap:12px;margin-bottom:18px;flex-wrap:wrap}
+.atop h1{font-size:22px;flex:1}
+.agrid{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:16px;align-items:start}
+@media(max-width:960px){.agrid{grid-template-columns:1fr}}
+.who{font-size:13px;color:var(--mute)}
+</style>
+</head>
+<body>
+<div class="adm">
+  <div class="atop"><h1 id="atitle">Clients</h1><span class="who" id="who"></span><button class="btn sm" id="out" hidden>Sign out</button></div>
+  <div id="amain"><div class="empty">Loading…</div></div>
+</div>
+<div class="gate" id="gate" hidden></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="admin.js"></script>
+</body>
+</html>
