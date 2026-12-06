@@ -916,6 +916,7 @@ async function act(n,a){
     case 'shsave':if(ro())return toast(roMsg,1);return shSave&&shSave();
     case 'shdel':if(ro())return toast(roMsg,1);return shDel&&shDel();
     case 'login':return doLogin();
+    case 'grant':return doLogin('consent');
     case 'reconnect':return reqToken('').then(t=>{gate(null);if(reconRes)reconRes[0](t)}).catch(()=>toast('Sign-in did not complete',1));
     case 'retry':return cloudBoot();
     case 'signout':return signOut();
@@ -985,7 +986,10 @@ document.addEventListener('change',async e=>{
 const SCOPES='openid email profile https://www.googleapis.com/auth/drive.file';
 let me=null,tok='',tokExp=0,tc=null,reconP=null,reconRes=null;
 function licEval(l){const t=today(),st=l.blocked?'blocked':t<=l.expiry?'active':t<=l.graceEnd?'grace':'expired';return {...l,status:st,daysLeft:Math.round((new Date(l.expiry+'T00:00:00')-new Date(t+'T00:00:00'))/864e5)}}
-function reqToken(prompt){return new Promise((ok,no)=>{tc.callback=r=>{if(!r||r.error)return no(r||{});tok=r.access_token;tokExp=Date.now()+((+r.expires_in||3600)-120)*1000;try{sessionStorage.setItem('gtok',JSON.stringify({tok,tokExp}))}catch(e){}ok(tok)};tc.error_callback=e=>no(e||{});const o={prompt};if(me&&me.email)o.login_hint=me.email;tc.requestAccessToken(o)})}
+const DRIVE='https://www.googleapis.com/auth/drive.file';
+const scopeOk=r=>{try{const o=google.accounts.oauth2;if(typeof o.hasGrantedAllScopes==='function')return o.hasGrantedAllScopes(r,DRIVE);}catch(e){}return !r.scope||String(r.scope).includes(DRIVE)};
+const isScopeErr=e=>!!(e&&(e.scope||/insufficient authentication scopes|insufficientPermissions|PERMISSION_DENIED/i.test(e.message||'')));
+function reqToken(prompt){return new Promise((ok,no)=>{tc.callback=r=>{if(!r||r.error)return no(r||{});if(!scopeOk(r))return no({scope:true,message:'Drive permission not given'});tok=r.access_token;tokExp=Date.now()+((+r.expires_in||3600)-120)*1000;try{sessionStorage.setItem('gtok',JSON.stringify({tok,tokExp}))}catch(e){}ok(tok)};tc.error_callback=e=>no(e||{});const o={prompt};if(me&&me.email)o.login_hint=me.email;tc.requestAccessToken(o)})}
 function ensureToken(){if(tok&&Date.now()<tokExp)return Promise.resolve(tok);if(!reconP)reconP=new Promise((ok,no)=>{reconRes=[ok,no];gate('reconnect')}).finally(()=>{reconP=null});return reconP}
 async function api(method,url,body,retry=true){
   const t=await ensureToken();
@@ -1062,9 +1066,9 @@ async function cloudBoot(){
     if(lic.status==='expired'||lic.status==='blocked')return gate('blocked');
     gate('loading','Opening your data…');await gsOpen();D=await gsLoad();changed();
     gate(null);syncState();render();
-  }catch(e){gate('error',e&&e.message?e.message:'Something went wrong')}
+  }catch(e){if(isScopeErr(e)){tok='';tokExp=0;try{sessionStorage.removeItem('gtok')}catch(x){}return gate('scope')}gate('error',e&&e.message?e.message:'Something went wrong')}
 }
-function doLogin(){if(!tc)return toast('Loading Google sign-in… try again in a moment',1);reqToken('select_account').then(()=>{me=null;cloudBoot()}).catch(e=>{if(e&&e.type!=='popup_closed')toast('Sign-in did not complete',1)})}
+function doLogin(prompt){if(!tc)return toast('Loading Google sign-in… try again in a moment',1);reqToken(prompt||'select_account').then(()=>{me=null;cloudBoot()}).catch(e=>{if(isScopeErr(e))return gate('scope');if(e&&e.type!=='popup_closed')toast('Sign-in did not complete',1)})}
 async function signOut(){if((GS.pending||GS.failed.length)&&!await confirmBox('Some changes are not yet saved to Google Sheets. Sign out anyway?','Sign out'))return;tok='';tokExp=0;try{sessionStorage.removeItem('gtok');localStorage.removeItem('gme');localStorage.removeItem(LK)}catch(e){}me=null;lic=null;D=empty();LK='gstpro_out';ver++;GS.sid='';GS.rows={};GS.lens={};GS.failed=[];closeSheet();nav('dash');gate('login')}
 async function cloudInit(){
   gate('loading','Loading…');
@@ -1087,6 +1091,7 @@ function gate(kind,msg){
   if(kind==='login')body=`${head}<p class="gsub">${esc(CFG.tagline||'')}</p><button class="gbtn" data-act="login">${gLogo}Continue with Google</button><p class="gnote">Your data is saved in your own Google Drive.${CFG.demoDays?` New accounts get a ${CFG.demoDays}-day free trial.`:''}</p>${legal}`;
   else if(kind==='loading')body=`${head}<div class="spin" aria-hidden="true"></div><p class="gsub">${esc(msg||'Loading…')}</p>`;
   else if(kind==='reconnect')body=`${head}<p class="gsub">Your session has expired. Continue to keep working.</p><button class="gbtn" data-act="reconnect">${gLogo}Continue as ${esc(me?me.email:'')}</button><button class="btn ghost" data-act="signout" style="margin-top:10px">Sign out</button>`;
+  else if(kind==='scope')body=`${head}<p class="gsub"><b>Google Drive permission is needed.</b><br>${esc(appName())} saves your bills in your own Google Drive. On the next screen, tick the box for <b>Google Drive</b> and press <b>Continue</b>.</p><button class="gbtn" data-act="grant">${gLogo}Give permission</button><button class="btn ghost" data-act="signout" style="margin-top:10px">Sign out</button>`;
   else if(kind==='error')body=`${head}<p class="gsub">${esc(msg)}</p><div class="row" style="justify-content:center"><button class="btn pri" data-act="retry">Try again</button><button class="btn" data-act="signout">Sign out</button></div>`;
   else if(kind==='blocked'){const l=lic||{};body=`${head}<p class="gsub"><b>${l.status==='blocked'?'This account has been suspended.':`Your ${esc(l.plan||'')} plan ended on ${esc(dfmt(l.expiry))}.`}</b><br>Renew your plan to continue. Your data is safe in your Google Drive in the spreadsheet “${esc(appName())} Data”.</p>${planList()}<div class="row" style="justify-content:center">${renewUrl()?`<a class="btn wa" href="${esc(renewUrl())}" target="_blank" rel="noopener">${ic('wa',16)}Renew on WhatsApp</a>`:''}<button class="btn" data-act="retry">I have renewed</button><button class="btn ghost" data-act="signout">Sign out</button></div>${contact?`<p class="gnote">${contact}</p>`:''}<p class="gnote">${esc(me?me.email:'')}</p>`}
   g.innerHTML=`<div class="gbox">${body}</div>`;
